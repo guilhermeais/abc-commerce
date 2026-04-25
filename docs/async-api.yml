@@ -1,0 +1,214 @@
+asyncapi: 3.1.0
+info:
+  title: E-commerce Event-Driven System (Order Saga)
+  version: 1.0.0
+  description: |
+    Especificação completa de eventos para o sistema de pedidos. 
+    Este contrato define como os módulos de Pedido (Orquestrador), Estoque, 
+    Pagamento e Logística comunicam via RabbitMQ.
+
+servers:
+  rabbitmq:
+    host: localhost:5672
+    protocol: amqp
+    description: Broker RabbitMQ para desenvolvimento.
+
+channels:
+  order.v1.events:
+    address: domain.order.events
+    messages:
+      orderCreated:
+        $ref: '#/components/messages/OrderCreated'
+      orderCanceled:
+        $ref: '#/components/messages/OrderCanceled'
+
+  inventory.v1.events:
+    address: domain.inventory.events
+    messages:
+      stockReserved:
+        $ref: '#/components/messages/StockReserved'
+      stockInsufficient:
+        $ref: '#/components/messages/StockInsufficient'
+      stockReleased:
+        $ref: '#/components/messages/StockReleased'
+
+  payment.v1.events:
+    address: domain.payment.events
+    messages:
+      paymentApproved:
+        $ref: '#/components/messages/PaymentApproved'
+      paymentFailed:
+        $ref: '#/components/messages/PaymentFailed'
+      paymentRefunded:
+        $ref: '#/components/messages/PaymentRefunded'
+
+  shipping.v1.events:
+    address: domain.shipping.events
+    messages:
+      invoiceGenerated:
+        $ref: '#/components/messages/InvoiceGenerated'
+      orderShipped:
+        $ref: '#/components/messages/OrderShipped'
+      # deliveryFailed:
+      #   $ref: '#/components/messages/DeliveryFailed'
+
+operations:
+  # Publicadores (Quem emite)
+  pubOrderEvents:
+    action: send
+    channel: { $ref: '#/channels/order.v1.events' }
+    summary: O Orquestrador emite a criação ou cancelamento final do pedido.
+
+  pubInventoryEvents:
+    action: send
+    channel: { $ref: '#/channels/inventory.v1.events' }
+    summary: O módulo de estoque emite o resultado da reserva ou devolução.
+
+  pubPaymentEvents:
+    action: send
+    channel: { $ref: '#/channels/payment.v1.events' }
+    summary: O módulo de pagamento emite o status da transação ou estorno.
+
+  # Subscritores (Quem consome)
+  subToAllForOrchestration:
+    action: receive
+    channel: { $ref: '#/channels/inventory.v1.events' }
+    summary: O Orquestrador escuta o estoque para decidir o próximo passo.
+  
+  subPaymentToOrchestration:
+    action: receive
+    channel: { $ref: '#/channels/payment.v1.events' }
+    summary: O Orquestrador escuta o pagamento para avançar para NF.
+
+components:
+  messages:
+    OrderCreated:
+      name: OrderCreated
+      payload:
+        type: object
+        properties:
+          order_id: { type: string, format: uuid }
+          customer: { $ref: '#/components/schemas/CustomerSnapshot' }
+          items: 
+            type: array
+            items: { $ref: '#/components/schemas/OrderItem' }
+          shipping_address: { $ref: '#/components/schemas/Address' }
+          metadata: { $ref: '#/components/schemas/Metadata' }
+
+    StockReserved:
+      name: StockReserved
+      payload:
+        type: object
+        properties:
+          reserve_id: { type: string, format: uuid }
+          order: { $ref: "#/components/schemas/Order" }
+          reserved_at: { type: string, format: date-time }
+
+    StockInsufficient:
+      name: StockInsufficient
+      payload:
+        type: object
+        properties:
+          order: { $ref: "#/components/schemas/Order" }
+          reason: { type: string, example: "Out of stock for product X" }
+
+    PaymentApproved:
+      name: PaymentApproved
+      payload:
+        type: object
+        properties:
+          order: { $ref: "#/components/schemas/Order" }
+          transaction_id: { type: string }
+          authorized_amount: { type: number }
+
+    PaymentFailed:
+      name: PaymentFailed
+      payload:
+        type: object
+        properties:
+          order: { $ref: "#/components/schemas/Order" }
+          error_code: { type: string }
+          message: { type: string }
+
+    InvoiceGenerated:
+      name: InvoiceGenerated
+      payload:
+        type: object
+        properties:
+          order: { $ref: "#/components/schemas/Order" }
+          invoice_number: { type: string }
+          invoice_url: { type: string }
+
+    OrderShipped:
+      name: OrderShipped
+      payload:
+        type: object
+        properties:
+          order: { $ref: "#/components/schemas/Order" }
+          tracking_code: { type: string }
+          carrier: { type: string }
+
+    StockReleased:
+      name: StockReleased
+      payload:
+        type: object
+        properties:
+          reserve_id: { type: string, format: uuid }
+          order: { $ref: "#/components/schemas/Order" }
+
+    PaymentRefunded:
+      name: PaymentRefunded
+      payload:
+        type: object
+        properties:
+          order: { $ref: "#/components/schemas/Order" }
+          refund_id: { type: string }
+
+    OrderCanceled:
+      name: OrderCanceled
+      payload:
+        type: object
+        properties:
+          order: { $ref: "#/components/schemas/Order" }
+          reason: { type: string }
+
+  schemas:
+    Order:
+      type: object
+      properties:
+        order_id: { type: string, format: uuid }
+        customer: { $ref: '#/components/schemas/CustomerSnapshot' }
+        items: 
+          type: array
+          items: { $ref: '#/components/schemas/OrderItem' }
+        shipping_address: { $ref: '#/components/schemas/Address' }
+        metadata: { $ref: '#/components/schemas/Metadata' }
+
+    Metadata:
+      type: object
+      properties:
+        correlation_id: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        version: { type: string, example: "1.0" }
+
+    CustomerSnapshot:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+
+    OrderItem:
+      type: object
+      properties:
+        product_id: { type: string, format: uuid }
+        name: { type: string }
+        quantity: { type: integer }
+        price: { type: number }
+
+    Address:
+      type: object
+      properties:
+        zip_code: { type: string }
+        street: { type: string }
+        city: { type: string }

@@ -1,0 +1,45 @@
+sequenceDiagram 
+    participant C as Cliente
+    participant O as Bounded Context: Pedido (Orquestrador)
+    participant B as Message Broker (RabbitMQ)
+    participant I as Bounded Context: Estoque
+    participant P as Bounded Context: Pagamento
+    participant L as Bounded Context: Logística
+
+    Note over O, L: Início do Fluxo de Sucesso
+
+    C->>O: POST /orders (Make Order)
+    O->>B: Pub: OrderCreated
+    B-->>I: Sub: OrderCreated
+    I->>I: Reservar Itens
+    I->>B: Pub: StockReserved
+    
+    B-->>O: Sub: StockReserved
+    O->>B: Pub: AuthorizePayment
+    B-->>P: Sub: AuthorizePayment
+    P->>P: Call External Gateway
+    P->>B: Pub: PaymentApproved
+
+    B-->>O: Sub: PaymentApproved
+    O->>B: Pub: PrepareShipping
+    B-->>L: Sub: PrepareShipping
+    L->>L: Gerar Etiqueta/NF
+    L->>B: Pub: OrderShipped
+
+    B-->>O: Sub: OrderShipped
+    O->>O: Set Status: Delivered
+    O->>C: Notificação: Sucesso!
+
+    Note over O, L: Exemplo de Fluxo de Compensação (Erro no Pagamento)
+
+    P->>B: Pub: PaymentFailed
+    B-->>O: Sub: PaymentFailed
+    O->>O: Set Status: Canceling
+    O->>B: Pub: CompensateOrder (Rollback)
+    
+    B-->>I: Sub: CompensateOrder
+    I->>I: Devolver Itens ao Estoque (Unreserve)
+    I->>B: Pub: StockReleased
+    
+    B-->>O: Sub: StockReleased
+    O->>O: Set Status: Canceled

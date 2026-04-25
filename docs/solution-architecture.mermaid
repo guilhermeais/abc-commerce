@@ -1,0 +1,36 @@
+C4Container
+    title Diagrama de Containers - E-commerce com Gateway e ACL (Nível 2)
+
+    Person(customer, "Cliente", "Acessa via Web/Mobile")
+    Person(seller, "Vendedor", "Acessa via Painel Admin")
+
+    System_Boundary(ecommerce_boundary, "Plataforma de E-commerce") {
+        
+        Container(gateway, "API Gateway & IdP", "Kong", "Centraliza autenticação, rate limiting e roteamento.")
+        
+        Container(app, "Go Order System", "Go (Modular Monolith)", "Contém a lógica de negócio, Orquestrador de Saga e as ACLs.")
+        
+        ContainerDb(db, "PostgreSQL", "Relational DB", "Schemas segregados por domínio.")
+        
+        Container(broker, "RabbitMQ", "Message Broker", "Mensageria interna para desacoplamento de módulos.")
+    }
+
+    System_Ext(payment_gateway, "Gateway de Pagamento", "API Externa")
+    System_Ext(shipping_system, "Sistema de Logística", "API Externa")
+    System_Ext(notification_system, "Sistema de Notificação", "API Externa")
+
+    %% Fluxo de Entrada
+    Rel(customer, gateway, "Usa", "HTTPS/JSON")
+    Rel(seller, gateway, "Usa", "HTTPS/JSON")
+    Rel(gateway, app, "Encaminha requests autenticados", "gRPC/Internal")
+
+    %% Fluxo de Infra
+    Rel(app, db, "Persiste dados", "SQL/TCP")
+    Rel(app, broker, "Eventos de Domínio", "AMQP")
+
+    %% Fluxo de Saída (Via ACL)
+    Rel(app, payment_gateway, "Solicita Pagamento (via ACL)", "HTTPS/JSON")
+    Rel(app, shipping_system, "Solicita Logística (via ACL)", "HTTPS/JSON")
+    Rel(app, notification_system, "Solicita Notificação (via ACL)", "HTTPS/JSON")
+
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")

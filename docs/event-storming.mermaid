@@ -1,0 +1,91 @@
+flowchart LR
+    %% Definição de Estilos
+    classDef command fill:#90caf9,stroke:#1565c0,color:#000
+    classDef event fill:#ffb74d,stroke:#e65100,color:#000
+    classDef policy fill:#ce93d8,stroke:#6a1b9a,color:#000
+    classDef system fill:#f48fb1,stroke:#ad1457,color:#000
+    classDef readModel fill:#a5d6a7,stroke:#2e7d32,color:#000
+    classDef actor fill:#fff59d,stroke:#fbc02d,color:#000
+
+    %% Início do Fluxo
+    User((Cliente)):::actor --> MakeOrder[Fazer Pedido]:::command
+    MakeOrder --> OrderCreated(Pedido Criado):::event
+
+    OrderCreated --> WhenOrderCreated{Quando Pedido Criado}:::policy
+    WhenOrderCreated --> ReserveProduct[Reservar Produto]:::command
+
+    %% Reserva de Estoque (Garantia de Inventário antes do Pagamento)
+    ReserveProduct --> StockReserved(Estoque Reservado):::event
+    ReserveProduct --> InsufficientStock(Estoque Insuficiente):::event
+
+    InsufficientStock --> WhenInsufficient{Quando Estoque Insuficiente}:::policy
+    WhenInsufficient --> CancelOrder[Cancelar Pedido]:::command
+
+    %% Fluxo de Pagamento (Somente com Estoque Garantido)
+    StockReserved --> WhenStockRes{Quando Estoque Reservado}:::policy
+    WhenStockRes --> UpdateSellerFulfillment_1[Update Seller Fulfillment]:::readModel
+    WhenStockRes --> MakePayment[Realizar Pagamento]:::command
+    
+    MakePayment --> ExtPaymentGate[[External Payment Gateway]]:::system
+    
+    ExtPaymentGate --> PaymentApproved(Pagamento Aprovado):::event
+    ExtPaymentGate --> PaymentError(Erro no Pagamento):::event
+
+    PaymentError --> WhenPayError{Quando Erro no Pagamento}:::policy
+    WhenPayError --> UnreserveProduct[Desreservar Produto]:::command
+    UnreserveProduct --> StockUnreserved(Estoque Desreservado):::event
+    StockUnreserved --> CancelOrder
+
+    %% Faturamento e Ações de Compensação
+    PaymentApproved --> WhenPayApproved{Quando Pagamento Aprovado}:::policy
+    WhenPayApproved --> UpdateClientOrders_1[Update Client Orders]:::readModel
+    WhenPayApproved --> GenInvoice[Gerar Nota Fiscal]:::command
+
+    GenInvoice --> InvoiceGen(Nota Fiscal Gerada):::event
+    GenInvoice --> InvoiceError(Erro na Nota Fiscal):::event
+    
+    %% Se houver erro após o pagamento, iniciamos o estorno e deserva (Saga Pattern)
+    InvoiceError --> WhenInvError{Quando Erro na NF}:::policy
+    WhenInvError --> RefundPayment[Estornar Pagamento]:::command
+    WhenInvError --> UnreserveProduct
+    
+    RefundPayment --> PaymentRefunded(Pagamento Estornado):::event
+    PaymentRefunded --> CancelOrder
+
+    %% Entrega
+    InvoiceGen --> WhenInvGen{Quando NF Gerada}:::policy
+    WhenInvGen --> UpdateSellerFulfillment_2[Update Seller Fulfillment]:::readModel
+    WhenInvGen --> StartDelivery[Iniciar Entrega]:::command
+
+    StartDelivery --> ExtShipping[[External Shipping System]]:::system
+    ExtShipping --> DeliveryCode(Código de Entrega Gerado):::event
+    ExtShipping --> DeliveryIneligible(Entrega Inelegível):::event
+    
+    DeliveryIneligible --> WhenDelivIneligible{Quando Entrega Inelegível}:::policy
+    WhenDelivIneligible --> RefundPayment
+    WhenDelivIneligible --> UnreserveProduct
+
+    DeliveryCode --> WhenDelivCode{Quando Cód. Gerado}:::policy
+    WhenDelivCode --> DeliveryProducts[Entregar Produtos]:::command
+
+    DeliveryProducts --> ExtShipping2[[External Shipping System]]:::system
+    ExtShipping2 --> ProductSent(Produto Enviado):::event
+    ExtShipping2 --> ProductSentError(Erro no Envio):::event
+    
+    ProductSentError --> WhenSentError{Quando Erro no Envio}:::policy
+    WhenSentError --> RefundPayment
+    WhenSentError --> UnreserveProduct
+
+    ProductSent --> WhenSent{Quando Enviado}:::policy
+    WhenSent --> UpdateClientOrders_2[Update Client Orders]:::readModel
+    WhenSent --> ProductDelivered(Produto Entregue):::event
+    WhenSent --> NotifyClient[Notificar Cliente]:::command
+
+    ProductDelivered --> WhenDeliv{Quando Entregue}:::policy
+    WhenDeliv --> UpdateClientOrders_3[Update Client Orders]:::readModel
+    WhenDeliv --> NotifyClient
+    
+    %% Fluxo de Cancelamento
+    CancelOrder --> OrderCanceled(Pedido Cancelado):::event
+    OrderCanceled --> WhenCanceled{Quando Cancelado}:::policy
+    WhenCanceled --> NotifyClient

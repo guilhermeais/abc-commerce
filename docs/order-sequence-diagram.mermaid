@@ -1,0 +1,25 @@
+stateDiagram-v2
+    [*] --> Recebido: OrderCreated
+    
+    Recebido --> Confirmado: PaymentApproved && StockReserved
+    Recebido --> Cancelado: PaymentFailed || StockInsufficient
+    
+    Confirmado --> EmPreparacao: InvoiceGenerated
+    
+    EmPreparacao --> Enviado: ProductDispatched
+    Enviado --> Entregue: ProductDelivered
+    
+    Enviado --> Cancelado: DeliveryFailed (Return to Stock)
+    
+    Cancelado --> [*]
+    Entregue --> [*]
+
+    note right of Recebido
+        Estado inicial. Aguarda validações
+        assíncronas de pagamento e estoque.
+    end note
+
+    note right of EmPreparacao
+        Fase de fulfillment. Geração de NF
+        e separação física (packing).
+    end note

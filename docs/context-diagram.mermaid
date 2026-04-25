@@ -1,0 +1,22 @@
+C4Context
+    title Diagrama de Contexto - Sistema de E-commerce (Nível 1)
+
+    Person(customer, "Cliente", "Um cliente que deseja comprar produtos no e-commerce.")
+    Person(seller, "Vendedor / Lojista", "Usuário que gerencia o faturamento e o envio dos produtos.")
+
+    System_Boundary(ecommerce_boundary, "Sistema de E-commerce") {
+        System(ecommerce_system, "Sistema de Pedidos & Logística", "Permite aos clientes realizar pedidos, gerencia o estoque e coordena o fluxo de entrega.")
+    }
+
+    System_Ext(payment_gateway, "Gateway de Pagamento", "Processa transações de cartão de crédito, boleto e PIX.")
+    System_Ext(shipping_system, "Sistema de Logística (Transportadora)", "Calcula frete e gerencia a coleta/entrega física dos produtos.")
+    System_Ext(notification_service, "Serviço de Notificações", "Envia e-mails, SMS ou notificações Push para os usuários.")
+
+    Rel(customer, ecommerce_system, "Realiza pedidos e acompanha o status", "HTTPS/Web")
+    Rel(seller, ecommerce_system, "Gerencia o fulfillment e envia notas fiscais", "HTTPS/Web")
+
+    Rel(ecommerce_system, payment_gateway, "Solicita cobrança e recebe confirmação de pagamento", "JSON/HTTPS")
+    Rel(ecommerce_system, shipping_system, "Solicita etiquetas de envio e rastreio", "JSON/HTTPS")
+    Rel(ecommerce_system, notification_service, "Envia alertas de status para o cliente", "SMTP/API")
+
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")

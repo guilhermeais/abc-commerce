@@ -1,0 +1,185 @@
+openapi: 3.0.3
+info:
+  title: Order Management System - EDA
+  description: API para gestão de pedidos utilizando arquitetura orientada a eventos e orquestração de Sagas.
+  version: 1.0.0
+servers:
+  - url: http://api.ecommerce.com/v1
+    description: API Gateway (Ambiente de Produção)
+
+paths:
+  /orders:
+    post:
+      tags:
+        - Customer
+      summary: Cria um novo pedido (Checkout)
+      description: Inicia a Saga de pedido. O processamento de estoque e pagamento ocorre de forma assíncrona.
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderInput'
+      responses:
+        '202':
+          description: Pedido aceito para processamento.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderAccepted'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /orders/{orderId}:
+    get:
+      tags:
+        - Customer
+        - Seller
+      summary: Consulta os detalhes e o estado atual de um pedido
+      description: Retorna o status atual baseado na máquina de estados do orquestrador.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Detalhes do pedido encontrados.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderOutput'
+        '404':
+          description: Pedido não encontrado.
+
+  /orders/{orderId}/dispatch:
+    patch:
+      tags:
+        - Seller
+      summary: Notifica que o pedido foi despachado (Logística)
+      description: Endpoint utilizado pelo Seller após o processo de embalagem e emissão de NF. Altera o estado para 'Enviado'.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tracking_code:
+                  type: string
+                  example: "BR123456789X"
+      responses:
+        '200':
+          description: Status atualizado com sucesso.
+        '422':
+          description: Transição de estado inválida (Pedido ainda não confirmado ou cancelado).
+
+components:
+  schemas:
+    OrderInput:
+      type: object
+      required:
+        - customer
+        - items
+        - shipping_address
+        - payment_info
+      properties:
+        customer:
+          $ref: '#/components/schemas/CustomerSnapshot'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        shipping_address:
+          $ref: '#/components/schemas/Address'
+        payment_info:
+          $ref: '#/components/schemas/PaymentInfo'
+
+    Address:
+      type: object
+      properties:
+        street: { type: string }
+        number: { type: string }
+        zip_code: { type: string }
+        city: { type: string }
+        state: { type: string }
+
+    PaymentInfo:
+      type: object
+      properties:
+        method: { type: string, enum: [CREDIT_CARD, PIX, BOLETO] }
+        payment_token: { type: string, description: "Token gerado pelo gateway no client-side" }
+        installments: { type: integer, default: 1 }
+
+    OrderItem:
+      type: object
+      properties:
+        product_id: { type: string, format: uuid }
+        name: { type: string }
+        unit_price: { type: number, format: float }
+        quantity: { type: integer }
+
+    CustomerSnapshot:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        document: { type: string, description: "CPF/CNPJ para a NF" }
+
+    OrderAccepted:
+      type: object
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [RECEBIDO]
+        message:
+          type: string
+          example: "Seu pedido foi recebido e está em processamento."
+
+    OrderOutput:
+      type: object
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        customer_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [RECEBIDO, CANCELADO, CONFIRMADO, EM_PREPARACAO, ENVIADO, ENTREGUE]
+        total_amount:
+          type: number
+          format: float
+        shipping_address:
+          type: object  
+          $ref: "#/components/schemas/Address"
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        created_at:
+          type: string
+          format: date-time
+
+  responses:
+    BadRequest:
+      description: Erro na requisição (campos inválidos).
+    Unauthorized:
+      description: Token ausente ou inválido (IdP).
